@@ -113,13 +113,22 @@ class DynessDataCoordinator(DataUpdateCoordinator):
         async with aiohttp.ClientSession() as session:
             try:
                 async with async_timeout.timeout(90):
-                    # BDU Auto-Discovery
-                    if not self.device_sn:
-                        res = await self._call(session, "/v1/device/storage/list", {})
-                        if _is_success(res):
-                            devs = (res.get("data", {}) or {}).get("list", [])
+                    # BDU Auto-Discovery + Work Status refresh.
+                    # FIX (2026-09): this call already returns a real "workStatus"
+                    # string (e.g. "Standby", "Charging") directly - confirmed via
+                    # live diagnostic testing. Previously only called once for
+                    # discovery; now called every cycle so workStatus stays fresh,
+                    # replacing the removed getLastPowerDataBySn call 1-for-1 (no net
+                    # change in API calls per cycle).
+                    storage_res = await self._call(session, "/v1/device/storage/list", {})
+                    _work_status = None
+                    if _is_success(storage_res):
+                        devs = (storage_res.get("data", {}) or {}).get("list", [])
+                        if not self.device_sn:
                             bms = next((d for d in devs if str(d.get("deviceSn", "")).endswith(_BMS_SUFFIXES)), None)
                             self.device_sn = bms.get("deviceSn", "") if bms else None
+                        this_dev = next((d for d in devs if d.get("deviceSn") == self.device_sn), None)
+                        _work_status = this_dev.get("workStatus") if this_dev else None
 
                     if self.device_sn and self.device_sn not in self._bound_sns:
                         await self._call(session, "/v1/device/bindSn", {"deviceSn": self.device_sn})
@@ -159,20 +168,40 @@ class DynessDataCoordinator(DataUpdateCoordinator):
                             
                     self.module_data = new_module_data
 
-                    # Main Unit Data Mapping (Insulation removed)
-                    res = await self._call(session, "/v1/device/getLastPowerDataBySn", {"pageNo": 1, "pageSize": 1, "deviceSn": self.device_sn})
-                    data = res.get("data", [{}])[-1] if isinstance(res.get("data"), list) else {}
-
+                    # Main Unit Data Mapping
+                    # FIX (2026-09): soc/realTimeCurrent/realTimePower/workStatus used to
+                    # come from /v1/device/getLastPowerDataBySn, which is unreliable and
+                    # can return empty (confirmed via live diagnostic testing - this was
+                    # the cause of SOC intermittently showing "unknown" in HA while the
+                    # Dyness app still showed a real value). Every other field here was
+                    # already sourced from the reliable /v1/device/realTime/data endpoint
+                    # (the `rt` dict) - these four were the only ones left behind. Moving
+                    # them to `rt` as well means getLastPowerDataBySn is no longer needed
+                    # at all, so the call is removed entirely (one less API request per
+                    # poll cycle too).
+                    data = {}
                     rt = self.realtime_data
                     mapping = {
                         "packVoltage": "1100", "soh": "1500", "tempMax": "3000", "tempMin": "3300",
                         "cellVoltageMax": "2400", "cellVoltageMin": "2700", "cycleCount": "1800",
                         "energyChargeTotal": "1900", "chargeLimit": "2000", "dischargeLimit": "2100",
                         "fanStatus": "3800", "heatingStatus": "3900", "balancingStatus": "4000",
-                        "ratedCapacity": "1700", "boxCount": "4300", "masterAlarm": "9999999"
+                        "ratedCapacity": "1700", "boxCount": "4300", "masterAlarm": "9999999",
+                        # newly moved off getLastPowerDataBySn (confirmed against live
+                        # device via diagnostic testing 2026-09-12):
+                        "soc": "1400", "realTimeCurrent": "1000",
+                        # workStatus: sourced from storage/list above (real string
+                        # value), not a numeric point - see fetch earlier in this method.
+                        "workStatus": None,  # placeholder, overwritten below
                     }
                     for k, v in mapping.items():
-                        data[k] = rt.get(v)
+                        data[k] = rt.get(v) if v is not None else None
+                    data["workStatus"] = _work_status
+
+                    # realTimePower isn't a direct point - compute it from voltage x current,
+                    # same approach used by the v2 API's own "computed values" pattern.
+                    _v, _i = _to_float(rt.get("1100")), _to_float(rt.get("1000"))
+                    data["realTimePower"] = round(_v * _i, 1) if _v is not None and _i is not None else None
 
                     # Manual Alarm Decoding (Bypass 401 Access Denied, Insulation removed)
                     alarm_map = {
