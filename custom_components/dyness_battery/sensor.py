@@ -19,9 +19,17 @@ SENSORS = [
     ("balancingStatus", "Balancing Status", None, None, None, "mdi:scale-balance", None, None),
     ("masterAlarm", "Master Alarm", None, None, None, "mdi:alert", None, _D),
     ("al_afe", "Alarm Internal Comm", None, None, None, "mdi:lan-disconnect", None, _D),
-    ("al_insul", "Alarm Insulation", None, None, None, "mdi:shield-alert", None, _D),
     ("boxCount", "Module Count", None, None, None, "mdi:package-variant", None, _D),
     ("workStatus", "Work Status", None, None, None, "mdi:home-battery", None, _D),
+    # NEW (2026-09): these were already being fetched/computed in __init__.py's
+    # mapping every poll cycle, but never exposed as sensors - zero extra API
+    # calls to add these, the data was already sitting there unused.
+    ("soh", "State of Health", PERCENTAGE, SensorDeviceClass.BATTERY, SensorStateClass.MEASUREMENT, "mdi:heart-pulse", None, None),
+    ("tempMax", "Temperature Max", UnitOfTemperature.CELSIUS, SensorDeviceClass.TEMPERATURE, SensorStateClass.MEASUREMENT, "mdi:thermometer-high", None, _D),
+    ("tempMin", "Temperature Min", UnitOfTemperature.CELSIUS, SensorDeviceClass.TEMPERATURE, SensorStateClass.MEASUREMENT, "mdi:thermometer-low", None, _D),
+    ("chargeLimit", "Charge Current Limit", UnitOfElectricCurrent.AMPERE, SensorDeviceClass.CURRENT, SensorStateClass.MEASUREMENT, "mdi:current-ac", 1, _D),
+    ("dischargeLimit", "Discharge Current Limit", UnitOfElectricCurrent.AMPERE, SensorDeviceClass.CURRENT, SensorStateClass.MEASUREMENT, "mdi:current-ac", 1, _D),
+    ("ratedCapacity", "Rated Capacity", UnitOfEnergy.KILO_WATT_HOUR, SensorDeviceClass.ENERGY, None, "mdi:battery-high", 1, _D),
 ]
 
 ALWAYS_REGISTER = {"soc", "realTimePower", "realTimeCurrent", "workStatus"}
