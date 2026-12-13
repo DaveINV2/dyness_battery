@@ -62,6 +62,14 @@ _MIN_CALL_INTERVAL = 1.0
 _RATE_LIMIT_BACKOFF = 10
 _MAX_RETRIES = 3
 
+# KEPT FOR COMPATIBILITY: config_flow.py imports this from __init__.py.
+# The new v2-only _async_update_data no longer uses it internally (no
+# more SN-suffix-based module filtering needed now that module data
+# comes embedded in bmsInfoList), but removing it broke config_flow's
+# import entirely, which prevented the whole integration from loading -
+# confirmed via production log: "cannot import name '_BMS_SUFFIXES'".
+_BMS_SUFFIXES = ("-BMS", "-BDU")
+
 # CONFIRMED STABLE device serial number (from this session's diagnostic
 # testing against the live account - the v1 storage/list auto-discovery
 # this used to come from is now dead, so it's a fixed constant instead).
