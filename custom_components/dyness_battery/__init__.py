@@ -112,6 +112,33 @@ def _to_float(v):
         return None
 
 
+def _to_float_strip_unit(v):
+    """Like _to_float, but handles values with a unit suffix baked into
+    the string - confirmed via live API response that cellVoltageList
+    and cellTempList entries come back as e.g. '3.225V', '29°C', not
+    plain numbers, unlike every other scalar field in the response
+    (batteryVoltage, soc, etc., which are clean). This was the actual
+    cause of every module cell sensor showing "unknown" - _to_float
+    alone silently failed on the embedded unit and returned None for
+    every single cell."""
+    if v is None or v == "":
+        return None
+    s = str(v).strip()
+    # Keep only leading digits, minus sign, and decimal point - strips
+    # any trailing unit text (V, °C, A, W, etc.) regardless of which
+    # unit happens to be appended.
+    num = ""
+    for ch in s:
+        if ch.isdigit() or ch in ".-":
+            num += ch
+        else:
+            break
+    try:
+        return float(num) if num not in ("", "-", ".") else None
+    except ValueError:
+        return None
+
+
 def _is_success(result: dict) -> bool:
     code = result.get("code")
     return str(code) in ("0", "200") or code == 0
@@ -257,8 +284,8 @@ class DynessDataCoordinator(DataUpdateCoordinator):
                     bms_info_list = battery_info.get("bmsInfoList", []) or []
                     for idx, bms in enumerate(bms_info_list, start=1):
                         mid = f"{idx:02d}"
-                        cell_voltages = [_to_float(v) for v in (bms.get("cellVoltageList") or [])]
-                        cell_temps = [_to_float(t) for t in (bms.get("cellTempList") or [])]
+                        cell_voltages = [_to_float_strip_unit(v) for v in (bms.get("cellVoltageList") or [])]
+                        cell_temps = [_to_float_strip_unit(t) for t in (bms.get("cellTempList") or [])]
                         valid_cells = [c for c in cell_voltages if c is not None]
                         module = {
                             "sn": bms.get("bmsSn", f"module-{mid}"),
